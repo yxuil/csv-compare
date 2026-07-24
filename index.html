@@ -1,0 +1,512 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CSV Comparator</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+    
+    <style>
+        /* Custom pattern for missing/extra row placeholders */
+        .placeholder-pattern {
+            background-image: repeating-linear-gradient(
+                45deg,
+                #f9fafb,
+                #f9fafb 10px,
+                #f3f4f6 10px,
+                #f3f4f6 20px
+            );
+        }
+        /* Custom scrollbar for better aesthetics */
+        ::-webkit-scrollbar {
+            width: 10px;
+            height: 10px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f1f1; 
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1; 
+            border-radius: 5px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8; 
+        }
+        /* Ensure table doesn't collapse cells */
+        table {
+            border-collapse: separate;
+            border-spacing: 0;
+        }
+    </style>
+</head>
+<body class="bg-gray-50 h-screen flex flex-col font-sans overflow-hidden">
+
+    <header class="bg-white border-b border-gray-200 shadow-sm z-30">
+        <div class="max-w-screen-2xl mx-auto px-4 py-3">
+            <div class="flex flex-col md:flex-row items-center justify-between gap-4">
+                <div class="flex items-center gap-2 text-indigo-600">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                    </svg>
+                    <h1 class="text-xl font-bold tracking-tight text-gray-800">CSV Comparator</h1>
+                </div>
+
+                <div class="flex items-center space-x-4 text-sm">
+                    <div class="flex flex-col">
+                        <label class="text-xs font-semibold text-gray-500 mb-1">Base File (File 1)</label>
+                        <input type="file" id="file1" accept=".csv" class="block w-full text-sm text-gray-500
+                            file:mr-4 file:py-1.5 file:px-4
+                            file:rounded-md file:border-0
+                            file:text-sm file:font-semibold
+                            file:bg-indigo-50 file:text-indigo-700
+                            hover:file:bg-indigo-100 cursor-pointer transition-colors" />
+                    </div>
+                    <div class="flex flex-col">
+                        <label class="text-xs font-semibold text-gray-500 mb-1">Compare File (File 2)</label>
+                        <input type="file" id="file2" accept=".csv" class="block w-full text-sm text-gray-500
+                            file:mr-4 file:py-1.5 file:px-4
+                            file:rounded-md file:border-0
+                            file:text-sm file:font-semibold
+                            file:bg-indigo-50 file:text-indigo-700
+                            hover:file:bg-indigo-100 cursor-pointer transition-colors" />
+                    </div>
+                    <div class="flex flex-col justify-end h-full pt-4">
+                        <button id="compareBtn" class="bg-indigo-600 hover:bg-indigo-700 text-white font-medium py-1.5 px-6 rounded-md shadow-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed">
+                            Compare
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="mt-4 flex items-center justify-between border-t border-gray-100 pt-3">
+                <div class="flex items-center gap-4 text-xs font-medium">
+                    <div class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-full bg-yellow-200 border border-yellow-300"></span> Cell Value Diff</div>
+                    <div class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-full bg-red-100 border border-red-200"></span> Missing in File 2</div>
+                    <div class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-full bg-green-100 border border-green-200"></span> Extra in File 2</div>
+                </div>
+                
+                <div class="flex items-center gap-4">
+                    <span id="diffStatus" class="text-sm font-medium text-gray-600">Waiting for files...</span>
+                    <div class="flex gap-2">
+                        <button id="prevBtn" class="p-1.5 bg-gray-100 text-gray-600 rounded hover:bg-gray-200 disabled:opacity-40 disabled:cursor-not-allowed transition-colors" disabled title="Previous Difference">
+                            <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
+                                <path fill-rule="evenodd" d="M14.707 12.707a1 1 0 01-1.414 0L10 9.414l-3.293 3.293a1 1 0 01-1.414-1.414l4-4a1 1 0 011.414 0l4 4a1 1 0 010 1.414z" clip-rule="evenodd" />
+                            </svg>
+                        </button>
+                        <button id="nextBtn" class="p-1.5 bg-gray-100 text-gray-600 rounded hover:bg-gray-200 disabled:opacity-40 disabled:cursor-not-allowed transition-colors" disabled title="Next Difference">
+                            <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
+                                <path fill-rule="evenodd" d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z" clip-rule="evenodd" />
+                            </svg>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <main class="flex-1 flex overflow-hidden relative">
+        <!-- Loading Overlay -->
+        <div id="loadingOverlay" class="absolute inset-0 bg-white/80 backdrop-blur-sm z-50 hidden flex-col items-center justify-center">
+            <svg class="animate-spin h-10 w-10 text-indigo-600 mb-4" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+            </svg>
+            <p id="loadingText" class="text-gray-700 font-medium text-lg">Processing files...</p>
+        </div>
+
+        <!-- Left Pane (File 1) -->
+        <div class="flex-1 border-r border-gray-300 flex flex-col min-w-0 bg-white relative">
+            <div class="bg-gray-100 border-b border-gray-200 px-4 py-1.5 text-xs font-bold text-gray-500 uppercase tracking-wider text-center">
+                File 1 (Base) <span id="file1Name" class="font-normal normal-case ml-2 text-gray-400"></span>
+            </div>
+            <div id="pane1" class="flex-1 overflow-auto bg-white">
+                <div id="tableContainer1" class="min-w-max">
+                    <div class="flex h-full items-center justify-center text-gray-400 italic mt-20">Select files and click compare</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Right Pane (File 2) -->
+        <div class="flex-1 flex flex-col min-w-0 bg-white relative">
+            <div class="bg-gray-100 border-b border-gray-200 px-4 py-1.5 text-xs font-bold text-gray-500 uppercase tracking-wider text-center">
+                File 2 (Target) <span id="file2Name" class="font-normal normal-case ml-2 text-gray-400"></span>
+            </div>
+            <div id="pane2" class="flex-1 overflow-auto bg-white">
+                <div id="tableContainer2" class="min-w-max">
+                    <div class="flex h-full items-center justify-center text-gray-400 italic mt-20">Select files and click compare</div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <script>
+        // DOM Elements
+        const file1Input = document.getElementById('file1');
+        const file2Input = document.getElementById('file2');
+        const compareBtn = document.getElementById('compareBtn');
+        const pane1 = document.getElementById('pane1');
+        const pane2 = document.getElementById('pane2');
+        const tableContainer1 = document.getElementById('tableContainer1');
+        const tableContainer2 = document.getElementById('tableContainer2');
+        const prevBtn = document.getElementById('prevBtn');
+        const nextBtn = document.getElementById('nextBtn');
+        const diffStatus = document.getElementById('diffStatus');
+        const loadingOverlay = document.getElementById('loadingOverlay');
+        
+        // State Variables
+        let diffIndices = []; // Array of global row indices that have differences
+        let currentDiffCursor = -1; // Index within diffIndices array
+        
+        // Disable compare initially if files aren't selected
+        function checkFiles() {
+            compareBtn.disabled = !(file1Input.files.length > 0 && file2Input.files.length > 0);
+        }
+        file1Input.addEventListener('change', checkFiles);
+        file2Input.addEventListener('change', checkFiles);
+        checkFiles();
+
+        let isSyncingLeft = false;
+        let isSyncingRight = false;
+
+        pane1.addEventListener('scroll', function(e) {
+            if (!isSyncingLeft) {
+                isSyncingRight = true;
+                pane2.scrollTop = this.scrollTop;
+                pane2.scrollLeft = this.scrollLeft;
+            }
+            isSyncingLeft = false;
+        });
+
+        pane2.addEventListener('scroll', function(e) {
+            if (!isSyncingRight) {
+                isSyncingLeft = true;
+                pane1.scrollTop = this.scrollTop;
+                pane1.scrollLeft = this.scrollLeft;
+            }
+            isSyncingRight = false;
+        });
+
+        function parseCSVFile(file) {
+            return new Promise((resolve, reject) => {
+                Papa.parse(file, {
+                    skipEmptyLines: true, // Ignore blank lines at the end
+                    complete: function(results) {
+                        resolve(results.data);
+                    },
+                    error: function(err) {
+                        reject(err);
+                    }
+                });
+            });
+        }
+
+        // Generates a string key based on the first 5 columns for sorting and alignment
+        function getSortKeyArray(row) {
+            let cols = Math.min(5, row.length);
+            let keyParts = [];
+            for (let i = 0; i < cols; i++) {
+                keyParts.push(String(row[i] || ''));
+            }
+            return keyParts;
+        }
+
+        // Lexicographical comparison for two keys
+        function compareKeys(keyA, keyB) {
+            let len = Math.max(keyA.length, keyB.length);
+            for (let i = 0; i < len; i++) {
+                let valA = keyA[i] || '';
+                let valB = keyB[i] || '';
+                if (valA < valB) return -1;
+                if (valA > valB) return 1;
+            }
+            return 0; // Exactly equal
+        }
+
+        // Sorts the data array in place based on the first 5 columns
+        function sortDataset(data) {
+            data.sort((a, b) => {
+                let keyA = getSortKeyArray(a);
+                let keyB = getSortKeyArray(b);
+                return compareKeys(keyA, keyB);
+            });
+        }
+
+        // Helper to find indices of cells that differ between two rows
+        function getRowDiffs(row1, row2) {
+            let diffs = [];
+            let len = Math.max(row1.length, row2.length);
+            for (let c = 0; c < len; c++) {
+                let val1 = String(row1[c] || '');
+                let val2 = String(row2[c] || '');
+                if (val1 !== val2) diffs.push(c);
+            }
+            return diffs;
+        }
+
+        // Escape HTML to prevent injection issues in cell data
+        function escapeHTML(str) {
+            if (str === null || str === undefined) return '';
+            return String(str)
+                .replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;")
+                .replace(/"/g, "&quot;")
+                .replace(/'/g, "&#039;");
+        }
+
+        function alignAndCompare(data1, data2) {
+            let i = 0, j = 0;
+            let aligned1 = [], aligned2 = [];
+            let currentIdx = 0;
+            diffIndices = [];
+
+            while (i < data1.length || j < data2.length) {
+                let row1 = i < data1.length ? data1[i] : null;
+                let row2 = j < data2.length ? data2[j] : null;
+
+                if (row1 && row2) {
+                    let key1 = getSortKeyArray(row1);
+                    let key2 = getSortKeyArray(row2);
+                    let cmp = compareKeys(key1, key2);
+
+                    if (cmp === 0) {
+                        // Keys match: Check for cell-level differences
+                        let rDiffs = getRowDiffs(row1, row2);
+                        let isMod = rDiffs.length > 0;
+                        
+                        aligned1.push({ type: isMod ? 'modified' : 'normal', data: row1, diffs: rDiffs });
+                        aligned2.push({ type: isMod ? 'modified' : 'normal', data: row2, diffs: rDiffs });
+                        
+                        if (isMod) diffIndices.push(currentIdx);
+                        i++; j++;
+                    } else if (cmp < 0) {
+                        // row1 is smaller: meaning it's in File 1 but missing from File 2
+                        aligned1.push({ type: 'missing', data: row1, diffs: [] });
+                        aligned2.push({ type: 'placeholder', data: null, diffs: [] });
+                        diffIndices.push(currentIdx);
+                        i++;
+                    } else {
+                        // row2 is smaller: meaning it's an extra row in File 2
+                        aligned1.push({ type: 'placeholder', data: null, diffs: [] });
+                        aligned2.push({ type: 'extra', data: row2, diffs: [] });
+                        diffIndices.push(currentIdx);
+                        j++;
+                    }
+                } else if (row1) {
+                    // Only rows in File 1 left (missing from File 2)
+                    aligned1.push({ type: 'missing', data: row1, diffs: [] });
+                    aligned2.push({ type: 'placeholder', data: null, diffs: [] });
+                    diffIndices.push(currentIdx);
+                    i++;
+                } else if (row2) {
+                    // Only rows in File 2 left (extra in File 2)
+                    aligned1.push({ type: 'placeholder', data: null, diffs: [] });
+                    aligned2.push({ type: 'extra', data: row2, diffs: [] });
+                    diffIndices.push(currentIdx);
+                    j++;
+                }
+                currentIdx++;
+            }
+            
+            return { aligned1, aligned2 };
+        }
+
+        // Using string concatenation for optimal rendering speed on large DOM trees
+        function renderTableHTML(alignedData, headers, isLeft) {
+            let html = '<table class="min-w-full text-left text-sm whitespace-nowrap">';
+            
+            // Generate Sticky Header
+            html += '<thead class="sticky top-0 z-20 bg-gray-100 shadow-sm">';
+            html += '<tr>';
+            html += '<th class="px-3 py-2 sticky left-0 z-30 bg-gray-200 border-b border-r border-gray-300 w-12 text-center text-gray-600 font-semibold shadow-[1px_0_0_0_#d1d5db]">#</th>';
+            
+            for (let h of headers) {
+                html += `<th class="px-4 py-2 border-b border-r border-gray-300 text-gray-700 font-semibold">${escapeHTML(h)}</th>`;
+            }
+            html += '</tr></thead><tbody>';
+
+            // Generate Rows
+            for (let idx = 0; idx < alignedData.length; idx++) {
+                let rowObj = alignedData[idx];
+                
+                // Determine Row Styling
+                let rowClass = 'hover:bg-gray-50';
+                let stickyColBg = 'bg-white';
+                
+                if (rowObj.type === 'missing') {
+                    rowClass = 'bg-red-50 hover:bg-red-100';
+                    stickyColBg = 'bg-red-50';
+                } else if (rowObj.type === 'extra') {
+                    rowClass = 'bg-green-50 hover:bg-green-100';
+                    stickyColBg = 'bg-green-50';
+                } else if (rowObj.type === 'placeholder') {
+                    rowClass = 'placeholder-pattern opacity-50';
+                    stickyColBg = 'bg-gray-100';
+                } else if (rowObj.type === 'modified') {
+                    rowClass = 'bg-yellow-50/30 hover:bg-yellow-50/60';
+                    stickyColBg = 'bg-white';
+                }
+
+                html += `<tr id="${isLeft ? 'l' : 'r'}-row-${idx}" class="${rowClass} transition-colors">`;
+                
+                // Row Number (Sticky Column)
+                let rowNum = rowObj.type === 'placeholder' ? '-' : (idx + 1);
+                html += `<td class="px-3 py-1.5 sticky left-0 z-10 border-b border-r border-gray-200 text-center text-xs text-gray-500 font-medium ${stickyColBg} shadow-[1px_0_0_0_#e5e7eb]">${rowNum}</td>`;
+
+                // Data Cells
+                if (rowObj.type === 'placeholder') {
+                    for (let c = 0; c < headers.length; c++) {
+                        html += `<td class="px-4 py-1.5 border-b border-r border-gray-200"></td>`;
+                    }
+                } else {
+                    let rowData = rowObj.data || [];
+                    for (let c = 0; c < headers.length; c++) {
+                        let val = rowData[c] !== undefined ? escapeHTML(rowData[c]) : '';
+                        let isDiff = rowObj.diffs && rowObj.diffs.includes(c);
+                        
+                        // Highlight specific differing cells in yellow
+                        let cellClass = isDiff ? 'bg-yellow-200 font-semibold text-yellow-900 shadow-inner' : 'text-gray-800';
+                        
+                        html += `<td class="px-4 py-1.5 border-b border-r border-gray-200 ${cellClass}">${val}</td>`;
+                    }
+                }
+                html += '</tr>';
+            }
+            
+            html += '</tbody></table>';
+            return html;
+        }
+
+        function updateNavUI() {
+            if (diffIndices.length === 0) {
+                diffStatus.innerHTML = `<span class="text-green-600 font-semibold">✓ Files are identical</span> (0 differences)`;
+                prevBtn.disabled = true;
+                nextBtn.disabled = true;
+            } else {
+                let dispIdx = currentDiffCursor >= 0 ? currentDiffCursor + 1 : 0;
+                diffStatus.innerHTML = `<span class="text-red-500 font-semibold">${diffIndices.length}</span> differences found. <span class="text-gray-500 font-normal">Viewing ${dispIdx} / ${diffIndices.length}</span>`;
+                prevBtn.disabled = false;
+                nextBtn.disabled = false;
+            }
+        }
+
+        function scrollToDiff(index) {
+            if (diffIndices.length === 0) return;
+            
+            // Wrap around logic
+            if (index < 0) index = diffIndices.length - 1;
+            if (index >= diffIndices.length) index = 0;
+            currentDiffCursor = index;
+            
+            let rowGlobalIdx = diffIndices[currentDiffCursor];
+            let targetRow = document.getElementById(`l-row-${rowGlobalIdx}`);
+            
+            if (targetRow) {
+                // Calculate scroll position to center the row vertically in the viewport
+                let topPos = targetRow.offsetTop;
+                let centerOffset = topPos - (pane1.clientHeight / 2) + (targetRow.clientHeight / 2);
+                
+                // Temporarily disable scroll sync to prevent visual jitter during jump
+                isSyncingLeft = true;
+                isSyncingRight = true;
+                
+                pane1.scrollTop = centerOffset;
+                pane2.scrollTop = centerOffset;
+                
+                // Allow sync again shortly after
+                setTimeout(() => {
+                    isSyncingLeft = false;
+                    isSyncingRight = false;
+                }, 100);
+                
+                // Briefly flash the row to highlight current focus
+                targetRow.classList.add('ring-2', 'ring-indigo-500', 'ring-inset');
+                let rightRow = document.getElementById(`r-row-${rowGlobalIdx}`);
+                if(rightRow) rightRow.classList.add('ring-2', 'ring-indigo-500', 'ring-inset');
+                
+                setTimeout(() => {
+                    targetRow.classList.remove('ring-2', 'ring-indigo-500', 'ring-inset');
+                    if(rightRow) rightRow.classList.remove('ring-2', 'ring-indigo-500', 'ring-inset');
+                }, 1500);
+            }
+            
+            updateNavUI();
+        }
+
+        prevBtn.addEventListener('click', () => scrollToDiff(currentDiffCursor - 1));
+        nextBtn.addEventListener('click', () => scrollToDiff(currentDiffCursor + 1));
+
+        compareBtn.addEventListener('click', async () => {
+            const f1 = file1Input.files[0];
+            const f2 = file2Input.files[0];
+            
+            if (!f1 || !f2) return;
+
+            // UI Feedback
+            document.getElementById('file1Name').textContent = `(${f1.name})`;
+            document.getElementById('file2Name').textContent = `(${f2.name})`;
+            loadingOverlay.classList.remove('hidden');
+            loadingOverlay.classList.add('flex');
+            compareBtn.disabled = true;
+
+            // Use setTimeout to yield thread so the loading spinner renders
+            setTimeout(async () => {
+                try {
+                    // Parse files
+                    const [raw1, raw2] = await Promise.all([
+                        parseCSVFile(f1),
+                        parseCSVFile(f2)
+                    ]);
+
+                    if (raw1.length === 0 || raw2.length === 0) {
+                        alert("One or both CSV files are empty or invalid.");
+                        return;
+                    }
+
+                    // Extract Headers (assume row 0 is header)
+                    let header1 = raw1.shift() || [];
+                    let header2 = raw2.shift() || [];
+                    
+                    // Create a merged header list guaranteeing we cover the max columns
+                    let maxCols = Math.max(header1.length, header2.length);
+                    let mergedHeaders = [];
+                    for(let i = 0; i < maxCols; i++) {
+                        let hName = header1[i] || header2[i] || `Column ${i+1}`;
+                        mergedHeaders.push(hName);
+                    }
+
+                    // Sort Data based on first 5 columns
+                    sortDataset(raw1);
+                    sortDataset(raw2);
+
+                    // Align and Compare
+                    const { aligned1, aligned2 } = alignAndCompare(raw1, raw2);
+
+                    // Render Tables
+                    tableContainer1.innerHTML = renderTableHTML(aligned1, mergedHeaders, true);
+                    tableContainer2.innerHTML = renderTableHTML(aligned2, mergedHeaders, false);
+
+                    // Reset Navigation state
+                    currentDiffCursor = -1;
+                    updateNavUI();
+                    if(diffIndices.length > 0) {
+                        // Auto scroll to first diff
+                        scrollToDiff(0);
+                    }
+
+                } catch (error) {
+                    console.error("Error during processing:", error);
+                    alert("An error occurred while comparing the files. Check the console for details.");
+                } finally {
+                    // Cleanup UI
+                    loadingOverlay.classList.add('hidden');
+                    loadingOverlay.classList.remove('flex');
+                    compareBtn.disabled = false;
+                }
+            }, 100);
+        });
+
+    </script>
+</body>
+</html>
